@@ -20,6 +20,8 @@ Playable from start to finish, only multiplayer is untested.
 
 ## Installation
 
+The latest version of [MOHFL-XBERecomp](https://github.com/TheStranger67/MOHFL-XBERecomp/releases) can be found in the Releases page.
+
 - Put your game in the `assets` folder: the disc image (`.iso`, a whole disc dump or the game partition), or the extracted data files.
 - Run `MOHFL.exe`. The first start compiles the game's code for your PC, this only happens once.
 - Recomp Settings can be adjusted in the in-game options menu while the game is running, or through the Settings overlay, which is opened with <kbd>F10</kbd> or Back + Start on a controller.

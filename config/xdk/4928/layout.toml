@@ -46,6 +46,9 @@ CDirectSoundStream_Vtable2 = 0x4
 EffectsImage_Skip0         = 0x804 # 0x11E26C (the effects image setup) adds this dword count
 EffectsImage_Skip1         = 0x80C # 0x11E266 loads this dword count
 EffectsImage_Desc          = 0x818 # 0x11E275: descriptor at image + 0x818 + (Skip0 + Skip1) * 4
+# as the newer SDK's 4928 layout has them, read there in another title's copy of the same library
+Centre_Share               = 2     # the centre slot's level takes a share of the front
+Listener_SideLate          = 1     # the listener's commit works the right hand out, a sound's own setting does not
 # XAPI XPP device type record
 XPP_Current               = 0x0    # XGetDevices 0x12682E returns it
 XPP_Changed               = 0x4    # XGetDevices 0x126830 clears it, XGetDeviceChanges 0x12684E tests it

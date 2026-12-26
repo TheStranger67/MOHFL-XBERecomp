@@ -208,6 +208,7 @@ const app::GameInfo app::kGame = {
                 {"walk_while_aiming", &game::Opt().walk_while_aiming, nullptr},
                 {"field_of_view", nullptr, &game::Opt().field_of_view},
                 {"double_draw_distance", &game::Opt().double_distance, nullptr},
+                {"fps_counter", &game::Opt().fps_counter, nullptr},
                 {"gamma", nullptr, &game::Opt().gamma},
                 {"brightness", nullptr, &game::Opt().brightness},
                 {"contrast", nullptr, &game::Opt().contrast},
@@ -218,11 +219,12 @@ const app::GameInfo app::kGame = {
     .loaded = nullptr,                    // image in memory, before its entry point runs
     .window = game::StartMouse,           // the game window is up: raw mouse input
     .message = game::Message,             // window messages first; true takes one
-    .ui = app::DrawUi,                    // ImGui drawing each frame: the settings panel
+    .ui = app::DrawUi,                    // ImGui drawing each frame: the settings panel and the FPS counter
     .pad = game::Pad,                     // changes a polled pad: the panel's input, the keyboard and mouse
     .rumble = nullptr,                    // changes a rumble before it is set
     .frame_aspect = game::Aspect,         // the frame is shown at the aspect ratio option's shape
     .supersample = game::Supersample,     // the SSAA option draws the frame larger (common/post_fx.cpp)
+    .msaa = game::Msaa,                   // and the MSAA ones with several samples a pixel
     .tone = game::PictureTone,            // the GAMMA, BRIGHTNESS and CONTRAST options (common/picture.cpp)
     .title_ramp = game::TitleRamp,        // the XBOX CONTRAST option leaves the game's own curve out
     .screen_draw = game::ScreenDraw,      // 2D drawn for that shape (src/game/widescreen.cpp)

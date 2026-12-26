@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cctype>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <iterator>
@@ -141,6 +142,7 @@ void Section(const char* title) {
 }
 
 constexpr float kValueEms = 14.0f;  // the value column's width
+constexpr float kFontPixels = 13.0f;  // ImGui's own font is drawn for this height
 
 // a row's place and size: the label left, the value block (an arrow each side of the value) right
 struct RowBox {
@@ -223,7 +225,7 @@ void Changed(bool display) {
 
 enum RowId { kMouseLook, kSensitivity, kInvertMouse, kPadCombo, kDisplayMode, kResolution, kRenderResolution, kVsync, kMaxFps,
              kAniso, kAspect, kFieldOfView, kDrawDistance, kAntiAliasing, kAmbientOcclusion, kGamma, kXboxContrast, kQuickTapFire, kAimDownSights, kWalkAiming,
-             kPrompts, kMenuMouse, kMonitor, kRenderer, kHdr10, kBrightness, kContrast, kColorblind };
+             kPrompts, kMenuMouse, kMonitor, kRenderer, kHdrOutput, kBrightness, kContrast, kColorblind, kFpsCounter };
 
 enum class Kind { Heading, Value, Bind };
 struct Row {
@@ -257,7 +259,8 @@ constexpr Row kVideoRows[] = {
     {Kind::Value, kRenderResolution, "RENDER RESOLUTION"},
     {Kind::Value, kVsync, "VERTICAL SYNC"},
     {Kind::Value, kMaxFps, "MAX FRAME RATE"},
-    {Kind::Value, kHdr10, "HDR10"},
+    {Kind::Value, kFpsCounter, "FPS COUNTER"},
+    {Kind::Value, kHdrOutput, "HDR OUTPUT"},
     {Kind::Heading, -1, "GRAPHICS"},
     {Kind::Value, kRenderer, "RENDERER"},
     {Kind::Value, kDrawDistance, "DOUBLE DRAW DISTANCE"},
@@ -309,7 +312,8 @@ bool* ToggleFlag(Settings& s, int id) {
         case kXboxContrast: return &o.xbox_contrast;
         case kDrawDistance: return &o.double_distance;
         case kVsync: return &s.vsync;
-        case kHdr10: return &s.hdr_output;
+        case kHdrOutput: return &s.hdr_output;
+        case kFpsCounter: return &o.fps_counter;
         default: return nullptr;
     }
 }
@@ -547,6 +551,7 @@ void RestoreDefaults(int page) {
             s.render_percent = settings.render_percent;
             s.vsync = settings.vsync;
             s.fps_cap = settings.fps_cap;
+            o.fps_counter = options.fps_counter;
             s.hdr_output = settings.hdr_output;
             s.aniso = settings.aniso;
             o.aspect = options.aspect;
@@ -685,8 +690,8 @@ bool CaptureFree() { return g_capture < 0 && ImGui::GetFrameCount() > g_capture_
 
 std::string ShownText(int id) { return RowText(id, 0, g_display_held && DisplayRow(id) ? g_display : Get()); }
 
-// HDR10 needs Windows to have HDR on for the monitor the game is on
-bool WaitsForHdr(int id) { return id == kHdr10 && Get().hdr_output && !gpu::HdrOn(); }
+// HDR output needs Windows to have HDR on for the monitor the game is on
+bool WaitsForHdr(int id) { return id == kHdrOutput && Get().hdr_output && !gpu::HdrOn(); }
 
 void StepRow(int id, int step) {
     if (DisplayRow(id)) HoldDisplay(id, step);
@@ -812,6 +817,20 @@ void DrawPanel() {
     ImGui::PopStyleColor(int(std::size(kPanelColors)));
 }
 
+// the FPS COUNTER option: top left of the window, under the panel
+void DrawFpsCounter(double fps) {
+    if (fps <= 0) return;  // nothing counted yet
+    char text[32];
+    std::snprintf(text, sizeof(text), "FPS: %.1f", fps);
+    // whole multiples keep the font's pixels even
+    float scale = std::max(1.0f, std::round(ImGui::GetIO().DisplaySize.y / 540.0f));
+    float size = kFontPixels * scale;
+    float margin = std::round(ImGui::GetIO().DisplaySize.y / 60.0f);
+    ImDrawList* list = ImGui::GetBackgroundDrawList();
+    list->AddText(ImGui::GetFont(), size, ImVec2(margin + scale, margin + scale), IM_COL32(0, 0, 0, 255), text);
+    list->AddText(ImGui::GetFont(), size, ImVec2(margin, margin), IM_COL32_WHITE, text);
+}
+
 // Windows asks for the cursor only when the mouse moves
 void RefreshCursor() {
     HWND hwnd = static_cast<HWND>(Window());
@@ -835,13 +854,14 @@ void ToggleMenu() {
     RefreshCursor();
 }
 
-void DrawUi(double) {
+void DrawUi(double fps) {
     ImGuiIO& io = ImGui::GetIO();
     // ImGui sets the cursor only while the panel is open; else game_info.cpp hides it in play
     if (MenuOpen()) io.ConfigFlags &= ~ImGuiConfigFlags_NoMouseCursorChange;
     else io.ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange;
     io.KeyRepeatRate = 0.1f;  // held arrows step ten times a second, ImGui's twenty is too fast for settings
     io.FontGlobalScale = std::max(1.0f, io.DisplaySize.y / 720.0f);  // the font grows with the output height
+    if (game::Opt().fps_counter) DrawFpsCounter(fps);
     if (!MenuOpen()) return;
     PollCapture();
     // B on a controller closes, as Escape does

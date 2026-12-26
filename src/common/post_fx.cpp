@@ -78,7 +78,7 @@ public:
             Shade(c, v, *rt, *ds);
             ran = true;
         }
-        if (screen && Opt().anti_aliasing) {
+        if (screen && Fxaa()) {
             for (View& o : views_) {
                 // the weapon is still to come where the last frame cleared the depth for it
                 if (!o.solid || o.smoothed || (!o.cleared && weapon_)) continue;
@@ -101,7 +101,7 @@ public:
     }
 
     void Presenting(gpu::FrameContext& c, gpu::TargetBase& frame) override {
-        if (On() && Frame(c, frame) && Opt().anti_aliasing)
+        if (Fxaa() && Frame(c, frame))
             for (View& v : views_)
                 if (v.solid && !v.smoothed) Smooth(c, v, frame);
         weapon_ = std::any_of(views_.begin(), views_.end(), [](const View& v) { return v.cleared; });
@@ -121,7 +121,9 @@ private:
         float fog[4] = {};
     };
 
-    static bool On() { return Opt().anti_aliasing || Opt().ambient_occlusion; }
+    // over a supersampled frame as well; MSAA alone leaves the textures as sharp as they are
+    static bool Fxaa() { return Opt().anti_aliasing == kFxaa || Opt().anti_aliasing == kSsaa; }
+    static bool On() { return Fxaa() || Opt().ambient_occlusion; }
     static bool Shadeable(const View& v) {
         return Opt().ambient_occlusion && v.solid && v.projected && !v.shaded && !v.cleared;
     }
@@ -226,5 +228,10 @@ private:
 void StartPostFx() { gpu::g_frame_effects = std::make_unique<PostFx>(); }
 
 float Supersample() { return Opt().anti_aliasing == kSsaa ? 2.0f : 1.0f; }
+
+uint32_t Msaa() {
+    uint32_t aa = Opt().anti_aliasing;
+    return aa >= kMsaa2 && aa <= kMsaa8 ? 2u << (aa - kMsaa2) : 0;
+}
 
 }  // namespace game

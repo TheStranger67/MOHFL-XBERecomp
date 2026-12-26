@@ -20,10 +20,12 @@
 
 #include "app/app.h"
 #include "core/input.h"
+#include "core/diag.h"
 #include "core/log.h"
 #include "gpu/backend.h"
 #include "image_symbols.h"
 #include "kernel/kernel.h"
+#include "xdk/sound_capture.h"
 
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND, UINT, WPARAM, LPARAM);
 
@@ -134,6 +136,9 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
         case WM_KEYDOWN:
             if (wp == VK_F3) DumpThreads();
+            // the sound capture, with XBE_CAPTURE_DIR set as F3's
+            if (wp == VK_F4 && !(HIWORD(lp) & KF_REPEAT) && dsound::g_toggle_capture && !diag::CaptureDir().empty())
+                dsound::g_toggle_capture();
             return 0;
         case WM_ACTIVATE:
             if (LOWORD(wp) == WA_INACTIVE) {

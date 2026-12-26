@@ -31,12 +31,13 @@ struct Settings {
     uint32_t render_percent = 100;   // of the output height
     uint32_t fps_cap = 60;           // 0 unlimited, kFpsCapRefresh the monitor's refresh rate
     bool vsync = true;
-    bool hdr_output = true;          // HDR10 on a display with Windows HDR on
+    bool hdr_output = true;          // HDR OUTPUT: HDR10 on a display with Windows HDR on
     uint32_t aniso = 0;              // 0 off
     Renderer renderer = DefaultRenderer();  // one that fails to start, or loses the GPU, gives way to the others
     bool custom_textures = true;     // images in textures\replacement\ beside the exe replace the game's
     bool dump_textures = false;      // each texture once into textures\dumps\ beside the exe
     uint32_t texture_dump_format = 0;  // 0 PNG, 1 DDS
+    bool async_shaders = true;         // draws wait for new shaders off the render thread, settings file only
     uint32_t audio_output = 0;         // audio::kOutputAuto, Stereo, Surround or Mono
     std::string join_ip;                   // co-op: a host past the LAN the system link search also asks
 };
@@ -67,6 +68,7 @@ float RenderScale(uint32_t guest_height);
 bool Widescreen();
 // any thread: the shape the frame is shown at, GameInfo::frame_aspect, else the console's 16:9 or 4:3
 float FrameAspect();
+uint32_t Msaa();  // samples a pixel the frame is to be drawn with, 0 for one
 
 std::filesystem::path ExeDir();
 // the game in assets (game_files.cpp): its folder and this executable's xbe, from the extracted files or a disc
@@ -134,6 +136,7 @@ struct GameInfo {
     std::vector<std::pair<const char*, const char*>> releases;
     float (*frame_aspect)();  // any thread: a wider shape the title draws for, null for the console's
     float (*supersample)();   // any thread: how many times the render resolution to draw at each way, null for 1
+    uint32_t (*msaa)();       // render thread: Msaa(), null for 0
     Tone (*tone)();           // render thread: the shown frame's, before the title's ramp, null for none
     bool (*title_ramp)();     // render thread: false leaves the title's own gamma ramp out, null for true
     // game thread: a DrawVerticesUP or DrawIndexedVerticesUP in screen space (FVF XYZRHW: x and y the first floats of a

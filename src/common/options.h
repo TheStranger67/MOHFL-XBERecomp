@@ -25,6 +25,7 @@ struct Options {
     uint32_t gamma = 100;              // percent, brighter above 100, the shadows most (common/picture.h)
     uint32_t brightness = 100;         // percent of the picture's own
     uint32_t contrast = 100;           // percent of the picture's own
+    bool fps_counter = false;          // the frame rate in the window's corner (menu.cpp)
     bool xbox_contrast = true;         // the game's own contrast curve, its gamma ramp, which darkens the shadows
     uint32_t colorblind_mode = 0;      // an index in kColorblindModes (common/picture.h); a name in the file
     std::map<std::string, std::string> keys;  // action id to key names, absent is the default

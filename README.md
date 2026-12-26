@@ -123,10 +123,18 @@ What the game does by the frame is corrected (`src/game/frame_rate.cpp`), so tha
 
 A thrown grenade still lands up to about 15 cm from where it does at 60.
 
+### FPS Counter
+FPS COUNTER on the VIDEO page (`fps_counter` in `settings.toml`; off by default) shows the frames a second in the top left
+corner of the window, over the last half second. It counts the frames that reach the monitor.
+
 ### Renderer
 RENDERER on the settings panel's VIDEO page picks DIRECTX 12 (the default), DIRECTX 11 or VULKAN, or `renderer` in
 `settings.toml`: `d3d12`, `d3d11` or `vulkan`. One the computer does not support is left out. Apply changes it in about a
 second, also in the middle of a mission. The three draw the same picture, with the same options.
+
+Shaders the game has not needed before are made in the background: rather than stop until one is ready, the game keeps the
+last picture up for 0.2 seconds at most, after which what still waits for a shader appears a moment late.
+`async_shaders = false` in `settings.toml` waits for each.
 
 ### Monitor
 MONITOR, on the same page, picks the display the game is shown on, by its number and name; Apply moves the window there.
@@ -150,8 +158,8 @@ about halves the shadows (level 16 of 255 becomes 7, 32 becomes 16) and lifts th
 as the console did; XBOX CONTRAST, under CONTRAST (or `xbox_contrast` in `settings.toml`; on by default), leaves the curve
 out when off. Loading screens have no such curve and stay as they are. It goes together with the three above.
 
-### HDR10
-On a monitor with HDR on in Windows, HDR10 (the VIDEO page, or `hdr_output` in `settings.toml`; on by default) stretches
+### HDR Output
+On a monitor with HDR on in Windows, HDR OUTPUT (the VIDEO page, or `hdr_output` in `settings.toml`; on by default) stretches
 the brightest parts of the picture up to what the monitor can show; off, the game looks as it does without HDR. While
 Windows has HDR off for the monitor the game is on the option does nothing, and says so.
 
@@ -166,6 +174,9 @@ matrices of [Machado, Oliveira and Fernandes (2009)](https://www.inf.ufrgs.br/~o
 Smooths the jagged edges. ANTI-ALIASING is on the settings panel's VIDEO page, or `anti_aliasing` in `settings.toml`:
 - `off` (the default): the game's own picture;
 - `fxaa`: a light filter over the finished 3D view, before the HUD is drawn, so text and the crosshair stay sharp;
+- `msaa 2x`, `msaa 4x` or `msaa 8x`: the edges of walls, soldiers and weapons are drawn with 2, 4 or 8 samples a pixel.
+  Textures stay as sharp as they are, and so do the edges inside them: leaves and fences are not smoothed. A graphics
+  card without as many samples uses the most it has;
 - `ssaa`: the frame is drawn twice as wide and as high as the render resolution says, then reduced. The best picture,
   leaves and fences included, for four times the pixels. It has `fxaa` over the large frame as well.
 
@@ -203,7 +214,7 @@ Supports Xbox, PlayStation and Switch controllers, with hot plugging and rumble.
 ### Settings Panel
 F10, or Back + Start on a controller, opens it over the game: mouse sensitivity and Y axis, the mouse in the menus, every
 key with an alternate, the button prompts, quick tap fire, aim down sights, walking while aiming, the display settings, the monitor, the
-aspect ratio, the field of view, HDR10, the renderer, the draw distance, gamma, brightness, contrast, the Xbox contrast, the
+aspect ratio, the field of view, the FPS counter, HDR output, the renderer, the draw distance, gamma, brightness, contrast, the Xbox contrast, the
 colorblind mode, anti-aliasing and ambient occlusion. They are kept in `settings.toml`. MOUSE SENSITIVITY goes from 0.1 to 5.0; the file has it in percent (`mouse_sensitivity = 100` is 1.0).
 
 The same settings are on the game's own Options screen: the sheets of paper pinned to the wall beside the sign light up as
@@ -248,9 +259,20 @@ arrow in the menus, in the window's pixels), `wheel <notches>` and `wait <ms>`.
 
 CMake downloads the SDK on the first build, the version `XBE_SDK_COMMIT` in `CMakeLists.txt` names; an `sdk/` folder in
 the repository is used in its place. Files of that version this port changes are in `src/app`, `src/gpu` and `src/d3d`,
-which are built in place of the SDK's own, so another version needs them brought over first. The changes:
+which are built in place of the SDK's own, so another version needs them brought over first.
 
-- **XDK 4928** - `config/xdk/4928/layout.toml`, every value proven at an address in this game's `default.xbe` (all
+Three things come from a newer version, `909742f`:
+- **Sound** - `src/audio` and `src/xdk` are that version's files as they are, with its reverb, resampling and levels.
+  `src/xdk/newer_names.h` and `src/gpu/capture.h` give them the few names the pinned version lacks, and
+  `config/xdk/4928/layout.toml` has two more values for them, `Centre_Share` and `Listener_SideLate`, taken from that
+  version's own XDK 4928 and not proven in this game.
+- **MSAA** - in the three renderers of `src/gpu`; the samples come from `GameInfo::msaa`, and the passes inside the frame
+  read the depth and the colour of a frame with several samples through a copy with one.
+- **Shaders in the background** - in the three renderers and `src/gpu/shader_builds.cpp`.
+
+The port's own changes:
+
+- **XDK 4928** - `config/xdk/4928/layout.toml`, every other value proven at an address in this game's `default.xbe` (all
   equal 4831's), and `config/xdk/4928/signatures.toml`, signed from `config/game.toml`.
 - **Disc image beside a lone xbe** - `src/app/game_files.cpp`: an xbe alone in `assets` beside a disc image
   is the build's copy, and the game runs from the disc image; the extracted files win when there is anything else.
@@ -291,7 +313,7 @@ hand and are marked `# by hand`: `D3DDevice_BeginPush`, `D3DDevice_EndPush`, `D3
 
 ## Credits
 
-- [Xbox XBE Recomp](https://github.com/TGP482/XboxXBE-Recomp), the recompiler and runtime this is built on. The files in `src/app`, `src/gpu` and `src/d3d` come from it, under its MIT license (`src/SDK_LICENSE.txt`).
+- [Xbox XBE Recomp](https://github.com/TGP482/XboxXBE-Recomp), the recompiler and runtime this is built on. The files in `src/app`, `src/audio`, `src/d3d`, `src/gpu` and `src/xdk` come from it, under its MIT license (`src/SDK_LICENSE.txt`).
 - The keyboard and mouse code and the settings panel come from the author's Red Dead Revolver port, made with the same tool.
 - [XenonRecomp](https://github.com/hedge-dev/XenonRecomp) for the overridable function layout and instruction hooks.
 - [Zydis](https://github.com/zyantific/zydis) for decoding x86 instructions, [toml++](https://github.com/marzer/tomlplusplus) for the configs, [Dear ImGui](https://github.com/ocornut/imgui) for the settings overlay and [SDL](https://github.com/libsdl-org/SDL) for the window, input and controllers.

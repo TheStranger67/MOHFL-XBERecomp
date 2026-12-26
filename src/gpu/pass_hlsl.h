@@ -52,8 +52,13 @@ inline const char* BlitColourHlsl() {
     return kSource.c_str();
 }
 
+// MS: the first sample of a multisampled depth buffer
 inline constexpr const char* kDepthHlsl = R"(
+#ifdef MS
+Texture2DMS<float> img : register(t0);
+#else
 Texture2D<float> img : register(t0);
+#endif
 SamplerState ps : register(s1);
 struct O { float4 p : SV_Position; float2 uv : TEXCOORD0; };
 O vs(uint id : SV_VertexID) {
@@ -62,7 +67,13 @@ O vs(uint id : SV_VertexID) {
     o.p = float4(o.uv * float2(2, -2) + float2(-1, 1), 0, 1);
     return o;
 }
-float psmain(O i) : SV_Depth { return img.SampleLevel(ps, i.uv, 0); }
+float psmain(O i) : SV_Depth {
+#ifdef MS
+    return img.Load(int2(i.p.xy), 0);
+#else
+    return img.SampleLevel(ps, i.uv, 0);
+#endif
+}
 )";
 
 inline constexpr const char* kClearHlsl = R"(

@@ -27,6 +27,10 @@ file(GLOB XBE_HOST_SOURCES CONFIGURE_DEPENDS src/*/*.cpp)
 list(FILTER XBE_HOST_SOURCES EXCLUDE REGEX "/src/game/")
 # the game builds its own copies of these, in src/app, src/gpu and src/d3d; the headers there are found before the SDK's
 list(FILTER XBE_RUNTIME_SOURCES EXCLUDE REGEX "/(app/game_files|app/main|app/settings|gpu/backend_common|gpu/d3d11|gpu/d3d12|gpu/vulkan|gpu/texture|gpu/texturedumper|xdk/d3d8)\\.cpp$")
+# the sound (src/audio and src/xdk) is a newer SDK's, 909742f, as it is there: it gets the names this one lacks first
+list(FILTER XBE_RUNTIME_SOURCES EXCLUDE REGEX "/(audio/xaudio2|xdk/dsound|xdk/dsp_image)\\.cpp$")
+set_source_files_properties(src/audio/xaudio2.cpp src/xdk/dsound.cpp src/xdk/dsp_image.cpp src/xdk/sound_capture.cpp
+                            PROPERTIES COMPILE_OPTIONS "-include;${CMAKE_CURRENT_SOURCE_DIR}/src/xdk/newer_names.h")
 
 # partitions as xbe_symbols wrote them into config/game.toml
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS config/game.toml)

@@ -351,7 +351,7 @@ const Sheet& TheSheet() {
 
 // a panel's capitals as the sheet's list writes them
 std::string Written(std::string_view capitals) {
-    constexpr std::string_view kKept[] = {"HUD", "HQ", "FXAA", "SSAA", "GTAO", "HDR", "DX"}, kSmall[] = {"IN", "OF"};
+    constexpr std::string_view kKept[] = {"HUD", "HQ", "FXAA", "MSAA", "SSAA", "GTAO", "HDR", "FPS", "DX"}, kSmall[] = {"IN", "OF"};
     auto letter = [](char c) { return c >= 'A' && c <= 'Z'; };
     std::string out(capitals);
     for (size_t i = 0; i < out.size();) {

@@ -75,6 +75,7 @@ void Load() {
     s.custom_textures = t["custom_textures"].value_or(s.custom_textures);
     s.dump_textures = t["dump_textures"].value_or(s.dump_textures);
     s.texture_dump_format = std::min(t["texture_dump_format"].value_or(s.texture_dump_format), 1u);
+    s.async_shaders = t["async_shaders"].value_or(s.async_shaders);
     s.join_ip = t["join_ip"].value_or(s.join_ip);
     s.audio_output = std::min(t["audio_output"].value_or(s.audio_output), audio::kOutputMono);
     for (const Option& o : kGame.options) {
@@ -102,6 +103,7 @@ toml::table Table() {
                   {"custom_textures", s.custom_textures},
                   {"dump_textures", s.dump_textures},
                   {"texture_dump_format", int64_t(s.texture_dump_format)},
+                  {"async_shaders", s.async_shaders},
                   {"join_ip", s.join_ip},
                   {"audio_output", int64_t(s.audio_output)}};
     // a game option under a runtime key is the one kept
@@ -287,6 +289,8 @@ float FrameAspect() {
     if (kGame.frame_aspect) return kGame.frame_aspect();
     return Widescreen() ? 16.0f / 9.0f : 4.0f / 3.0f;
 }
+
+uint32_t Msaa() { return kGame.msaa ? kGame.msaa() : 0; }
 
 // the frame as shown, its height and, for a title drawing a 4:3 frame shown wider, its width in pixels too
 float RenderScale(uint32_t guest_height) {

@@ -222,6 +222,8 @@ The same settings are on the game's own Options screen: the sheets of paper pinn
 Up from the first line goes to the pages' names, where left and right change the page; the X button (R) restores the
 page's defaults when pressed twice, and on the KEYS page Y (Space) clears a key.
 
+![Opening Recomp Settings from the game's Options screen and going through its three pages](docs/recomp-settings.gif)
+
 ### Miscellaneous
 - **Boot Splash** - Place a `splash.png` (or `.bmp`) beside the exe to display a splash screen at launch.
 

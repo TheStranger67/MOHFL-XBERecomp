@@ -510,6 +510,7 @@ private:
     std::vector<std::pair<uint64_t, ComPtr<ID3D12PipelineState>>> built_;  // under built_lock_
     std::atomic<bool> built_ready_{false};
     bool unfinished_ = false;  // this frame skipped a draw
+    bool drawn_ = false;       // it had a draw
     std::chrono::steady_clock::time_point shown_t_{};  // the last frame shown
     std::unordered_map<uint64_t, uint32_t> samplers_;
     uint32_t smp_used_ = 0;
@@ -2221,6 +2222,7 @@ void D3D12Backend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t 
     }
     PerfScope perf_draw{g_perf.draw};
     g_perf.draws++;
+    drawn_ = true;
     if (cap_.file) CapStep(s.rt);
     if (DepthCopy(s)) return;
     DrawEnd draw_end{ext_};
@@ -2704,7 +2706,8 @@ void D3D12Backend::Present(const Surface& front) {
     // a frame missing draws is not shown, the last whole one stays up
     auto now = std::chrono::steady_clock::now();
     bool hold = unfinished_ && now - shown_t_ < kHoldMax;
-    unfinished_ = false;
+    bool whole = drawn_ && !unfinished_;
+    unfinished_ = drawn_ = false;
     if (!hold) {
         bool vsync = app::Get().vsync;
         auto perf_swap = PerfClock::now();
@@ -2719,6 +2722,7 @@ void D3D12Backend::Present(const Surface& front) {
     ReleaseOldTextures();
     ResetFrame();
     CountFps(!hold);
+    if (!hold && whole) app::g_pictures++;
     if (diag::Perf()) LogPerf();
     ApplySettings();
 }

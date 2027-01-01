@@ -1,4 +1,5 @@
 #pragma once
+#include <atomic>
 #include <cstdint>
 #include <filesystem>
 #include <mutex>
@@ -89,10 +90,12 @@ bool OpenSplash();        // window thread, at launch; false without one, and th
 void SplashFirstFrame();  // the game's first Swap: waits out the splash's minimum, then opens the game window
 void CloseSplash();       // window thread
 void OpenGameWindow(bool apply = true);  // any thread but the window thread's; returns once the window is up
+void OpenGameWindowUnseen();  // the same, but not to be seen until OpenGameWindow: Windows takes its frames meanwhile
 // relaunched: the previous instance keeps its window up until this one has shown its first frames (handover.cpp)
 bool StartHandover();   // window thread, at launch; true: the game window starts hidden
 bool HandingOver();
 void FinishHandover();  // any thread but the window thread's: opens the game window, lets the old instance go
+inline std::atomic<uint32_t> g_pictures{0};  // whole frames with something drawn on them that were shown (src/gpu)
 
 // held around ImGui: the window thread's messages and the renderer's frame
 std::recursive_mutex& UiLock();
@@ -110,6 +113,9 @@ struct Tone {
     float brightness = 1;  // so many times the level, less so towards white
     float contrast = 1;    // above 1 the darker half darker and the brighter half brighter
     bool operator==(const Tone&) const = default;
+};
+struct ScreenArea {  // pixels of the buffer
+    uint32_t x = 0, y = 0, width = 0, height = 0;
 };
 struct GameInfo {
     const wchar_t* title;        // window and splash
@@ -140,9 +146,10 @@ struct GameInfo {
     Tone (*tone)();           // render thread: the shown frame's, before the title's ramp, null for none
     bool (*title_ramp)();     // render thread: false leaves the title's own gamma ramp out, null for true
     // game thread: a DrawVerticesUP or DrawIndexedVerticesUP in screen space (FVF XYZRHW: x and y the first floats of a
-    // vertex) into the back buffer, width by height pixels. The vertices are a copy for the draw, which the title may
-    // move. Returns how many pixels at the left and at the right of the buffer to make black before the draw, 0 for none.
-    uint32_t (*screen_draw)(uint8_t* vertices, uint32_t count, uint32_t stride, uint32_t width, uint32_t height, bool textured);
+    // vertex) into the back buffer, width by height pixels, with the viewport there is. The vertices are a copy for the
+    // draw, which the title may move. Returns how many of the areas to make black before the draw.
+    uint32_t (*screen_draw)(uint8_t* vertices, uint32_t count, uint32_t stride, uint32_t width, uint32_t height,
+                            const ScreenArea& view, bool textured, ScreenArea black[2]);
     bool (*frame_colour)(float m[9]);  // render thread: a 3x3 matrix on the shown frame's linear colour, false for none
     // the title's own pictures in place of textures, whatever the texture pack holds. stand_ins is a number that changes
     // with what stand_in answers, asked for once a frame. stand_in names the picture for the texture a pack knows as

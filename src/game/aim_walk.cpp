@@ -12,8 +12,13 @@
 // At its end it tells the character, with event 0x82, when the player changes between standing, walking and running,
 // and the weapon swings in step. At the sights (ads.cpp) that would take them off the aim, so there it is told that the
 // player stands.
+//
+// The walk key (common/keyboard_mouse.cpp) slows the player where the pace is set too. The steps' sound, how far the
+// enemies hear them and the weapon's swing follow from the speed, as with a stick held half way.
 #include <cstring>
 
+#include "common/controllers.h"
+#include "common/keyboard_mouse.h"
 #include "common/options.h"
 #include "cpu/x86_ops.h"
 #include "game/ads.h"
@@ -40,7 +45,10 @@ constexpr uint32_t kLookScale = 0x350C;
 // Player::Update's own
 constexpr uint32_t kOnGround = 0x1C;  // a byte on its stack
 
-constexpr float kPace = 0.6f;  // of the walking speed
+constexpr uint32_t kPort = 0x750;  // the controller port the player is on
+
+// of the full speed: walking while aiming, and with the walk key
+constexpr float kPace = 0.6f, kWalkKeyPace = 0.5f;
 
 uint8_t Byte(uint32_t addr) { return *static_cast<const uint8_t*>(kernel::HostPtr(addr)); }
 float F32(uint32_t addr) {
@@ -93,12 +101,16 @@ bool AimWalks(X86Context& ctx, uint8_t*) {
     return true;
 }
 
-// at 0x630C7, the walking speed is set; in the air it is only added to, and crouched it is slow already
+// at 0x630C7, the speed is set; in the air it is only added to, and crouched it is slow already
 void AimWalkPace(X86Context& ctx, uint8_t*) {
     uint32_t player = ctx.ebx;
-    if (!WalksAiming(player) || !Byte(ctx.esp + kOnGround) || (Byte(player + kStance) & kCrouched)) return;
-    ScaleF32(player + kSideways, kPace);
-    ScaleF32(player + kForward, kPace);
+    if (!Byte(ctx.esp + kOnGround) || (Byte(player + kStance) & kCrouched)) return;
+    float pace = 1.0f;
+    if (int(kernel::R32(player + kPort)) == game::KeyboardPort() && game::WalkHeld()) pace = kWalkKeyPace;
+    else if (WalksAiming(player)) pace = kPace;
+    else return;
+    ScaleF32(player + kSideways, pace);
+    ScaleF32(player + kForward, pace);
 }
 
 X86_EXTERN_FUNC(__imp__sub_0005DC30);

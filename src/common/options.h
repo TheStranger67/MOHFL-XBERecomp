@@ -14,6 +14,7 @@ struct Options {
     bool menu_mouse = true;            // an arrow in the game's menus (common/menu_cursor.h, src/game/menu_mouse.cpp)
     bool pad_panel_combo = true;       // Back + Start on a controller opens the settings panel
     uint32_t button_prompts = 0;       // an index in kButtonPrompts (common/prompts.h); a name in the file
+    bool garand_reload = false;        // the M1 Garand reloads a clip partly used (src/game/fire.cpp)
     bool quick_tap_fire = false;       // a new press fires at the weapon's own rate (src/game/fire.cpp)
     bool aim_down_sights = false;      // aiming brings the weapon's sights to the middle (src/game/ads.cpp)
     bool walk_while_aiming = false;    // aiming does not stop the player (src/game/aim_walk.cpp)

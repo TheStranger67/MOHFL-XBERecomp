@@ -15,6 +15,7 @@
 
 #include "app/app.h"
 #include "common/aspect.h"
+#include "common/controllers.h"
 #include "common/dev_script.h"
 #include "common/keyboard_mouse.h"
 #include "common/menu.h"
@@ -110,16 +111,22 @@ void NoteUse(int port, const input::Pad& pad) {
     }
 }
 
-// the game sees no input while the panel is open; port 0 has the keyboard
+// the game sees no input while the panel is open; the keyboard is always there, so it never asks for a controller
 void Pad(int port, input::Pad& pad) {
-    NoteUse(port, pad);
+    if (PollsController()) return NoteUse(port, pad);
+    bool panel = app::MenuOpen() || app::Capturing();
+    bool keyboard = TakePort(port, pad, !panel);
     if (port == 0) UpdateMenuCursor();
     PanelCombo(port, pad);
-    if (app::MenuOpen() || app::Capturing()) {
-        pad = input::Pad{.connected = pad.connected || port == 0};
+    if (panel || app::MenuOpen()) {
+        pad = input::Pad{.connected = pad.connected || keyboard};
     } else {
         SettlePad(port, pad);
-        if (port == 0) Keyboard(pad);
+        if (keyboard) {
+            input::Pad keys = Keyboard(port);
+            TakeKeys(port, keys);
+            MergePad(pad, keys);
+        }
     }
     NoteDirections(port, pad);
 }
@@ -203,6 +210,7 @@ const app::GameInfo app::kGame = {
                 {"invert_mouse", &game::Opt().invert_mouse, nullptr},
                 {"mouse_in_menus", &game::Opt().menu_mouse, nullptr},
                 {"pad_panel_combo", &game::Opt().pad_panel_combo, nullptr},
+                {"garand_early_reload", &game::Opt().garand_reload, nullptr},
                 {"quick_tap_fire", &game::Opt().quick_tap_fire, nullptr},
                 {"aim_down_sights", &game::Opt().aim_down_sights, nullptr},
                 {"walk_while_aiming", &game::Opt().walk_while_aiming, nullptr},
@@ -221,7 +229,7 @@ const app::GameInfo app::kGame = {
     .message = game::Message,             // window messages first; true takes one
     .ui = app::DrawUi,                    // ImGui drawing each frame: the settings panel and the FPS counter
     .pad = game::Pad,                     // changes a polled pad: the panel's input, the keyboard and mouse
-    .rumble = nullptr,                    // changes a rumble before it is set
+    .rumble = game::Rumble,               // the controllers' ports in multiplayer (common/controllers.cpp)
     .frame_aspect = game::Aspect,         // the frame is shown at the aspect ratio option's shape
     .supersample = game::Supersample,     // the SSAA option draws the frame larger (common/post_fx.cpp)
     .msaa = game::Msaa,                   // and the MSAA ones with several samples a pixel

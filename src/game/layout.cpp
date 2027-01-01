@@ -26,8 +26,8 @@ constexpr uint32_t kFirstStick = 8, kFirstAnalog = 12, kFirstPair = 20, kInputs 
 
 uint8_t Byte(uint32_t addr) { return *static_cast<const uint8_t*>(kernel::HostPtr(addr)); }
 
-uint32_t Layout() {
-    return kernel::R32(Byte(kMultiplayer) ? kPortLayouts : kLayout);
+uint32_t Layout(int port) {
+    return kernel::R32(Byte(kMultiplayer) ? kPortLayouts + 4 * uint32_t(port) : kLayout);
 }
 
 // for tests: each layout the game takes into use
@@ -52,8 +52,8 @@ void Trace(uint32_t layout) {
 
 namespace game {
 
-bool PressAction(input::Pad& pad, int action, int direction, int16_t reach) {
-    uint32_t layout = Layout();
+bool PressAction(int port, input::Pad& pad, int action, int direction, int16_t reach) {
+    uint32_t layout = Layout(port);
     if (!layout) return false;
     if (script::On()) Trace(layout);
     for (uint32_t i = 0; i < kMaxEntries; i++) {

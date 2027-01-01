@@ -2,6 +2,8 @@
 #include <cstdint>
 #include <iterator>
 
+#include "app/app.h"
+
 // The aspect ratio option: the shape the picture is shown at, whatever the window's. src/game/widescreen.cpp makes
 // the game draw for it.
 namespace game {
@@ -25,6 +27,7 @@ inline constexpr uint32_t kAspectCount = uint32_t(std::size(kAspects));
 float Aspect();  // any thread: the chosen ratio
 // the share of the frame's width a 4:3 picture takes, 1 at 4:3
 inline float Narrow() { return kFourThree / Aspect(); }
+float PausePoint(float x);  // from a place across a 4:3 picture in the middle, of 640, to the pause screen's
 float MenuShape();  // the game's thread: the shape of the screen that is up, the menus' or the pause's, which stays 4:3
 
 // The FIELD OF VIEW option (src/game/field_of_view.cpp): the angle from one side of the picture to the other, in degrees.
@@ -33,6 +36,7 @@ inline constexpr uint32_t kLeastView = 70, kWidestView = 120;
 float GameView();  // the game's own at the chosen aspect ratio: 70, 86, 102
 
 // GameInfo::screen_draw
-uint32_t ScreenDraw(uint8_t* vertices, uint32_t count, uint32_t stride, uint32_t width, uint32_t height, bool textured);
+uint32_t ScreenDraw(uint8_t* vertices, uint32_t count, uint32_t stride, uint32_t width, uint32_t height,
+                    const app::ScreenArea& view, bool textured, app::ScreenArea black[2]);
 
 }  // namespace game

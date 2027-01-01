@@ -98,21 +98,12 @@ constexpr Word kWords[] = {
     {"Press ", "START button", "pause"},   {"Press ", "BACK button", "objectives"},
     {"Press ", "ACTION", "action"},        {"Press ", "CROUCH", "crouch"},
     {"Use ", "AIM", "aim"},                {"ress ", "A to continue", "action"},
-    {"Use ", "Directional Pad", nullptr},  // the sniper scope's zoom, on two of its ends
+    {"Use ", "Directional Pad", nullptr},  // the sniper scope's zoom, which the wheel has too
 };
 constexpr std::string_view kToContinue = " to continue";
 constexpr std::string_view kMouseButton = " MOUSE BUTTON", kMouse = " MOUSE";
 constexpr size_t kLine = 52;  // the letters of the in game messages' font that fit across a 4:3 screen
-constexpr std::string_view kArrow = " ARROW";
-
-std::string ZoomKeys() {
-    std::string in = MainKey("dpad_up"), out = MainKey("dpad_down");
-    if (in.empty() || out.empty()) return {};
-    in = WordOf(in), out = WordOf(out);
-    // UP / DOWN ARROW, not UP ARROW / DOWN ARROW
-    if (in.ends_with(kArrow) && out.ends_with(kArrow)) in.resize(in.size() - kArrow.size());
-    return in + " / " + out;
-}
+constexpr const char* kZoom = "MOUSE WHEEL";
 
 // Pictures
 
@@ -506,7 +497,7 @@ bool KeyText(const char* text, std::string& out) {
         std::string_view before = w.before, button = w.button;
         size_t at = s.find(std::string(before) + w.button);
         if (at == std::string_view::npos) continue;
-        std::string key = w.action ? MainKey(w.action) : ZoomKeys();
+        std::string key = w.action ? MainKey(w.action) : kZoom;
         if (key.empty()) return false;
         if (w.action) key = WordOf(key);
         if (button.ends_with(kToContinue)) button.remove_suffix(kToContinue.size());

@@ -5,7 +5,7 @@
 //   down <key> / up <key>
 //   mouse <dx> <dy> [ms]   raw counts, spread over ms (200)
 //   cursor <x> <y>         the arrow in the menus, in the window's pixels
-//   wheel <notches>        in the menus, up positive
+//   wheel <notches>        up positive
 //   wait <ms>
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -69,7 +69,8 @@ void Run(const std::string& line) {
     } else if (what == "wheel") {
         int notches = 0;
         in >> notches;
-        MenuPressed(false, false, notches);
+        for (; notches > 0; notches--) TurnWheel(1);
+        for (; notches < 0; notches++) TurnWheel(-1);
     } else {
         std::string key;
         int ms = 100;

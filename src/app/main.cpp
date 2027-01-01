@@ -7,6 +7,7 @@
 #endif
 #include <windows.h>
 #include <dbghelp.h>
+#include <dwmapi.h>
 #include <timeapi.h>
 
 #include <algorithm>
@@ -34,10 +35,11 @@ namespace app {
 namespace {
 
 HWND g_hwnd = nullptr;
-constexpr UINT kApplyDisplay = WM_APP + 1, kOpenWindow = WM_APP + 2;
+constexpr UINT kApplyDisplay = WM_APP + 1, kOpenWindow = WM_APP + 2, kOpenUnseen = WM_APP + 3;
 bool g_mode_changed = false;
 wchar_t g_mode_device[CCHDEVICENAME] = L"";  // the monitor whose mode it is
 bool g_apply_posted = false;  // a display apply is waiting in the queue or running
+HWND g_previous = nullptr;    // relaunched: the previous instance's window
 
 // crash dump in CrashDumps beside the exe
 LONG WINAPI WriteCrashDump(EXCEPTION_POINTERS* e) {
@@ -80,6 +82,30 @@ void DumpThreads() {
         }
 }
 
+// Windows fades a window in when it opens and out when it closes: between two instances the desktop would show through
+void Animated(HWND hwnd, bool on) {
+    BOOL off = !on;
+    DwmSetWindowAttribute(hwnd, DWMWA_TRANSITIONS_FORCEDISABLED, &off, sizeof(off));
+}
+
+// open and drawn, but not on the screen
+void Unseen(HWND hwnd, bool on) {
+    BOOL cloak = on;
+    DwmSetWindowAttribute(hwnd, DWMWA_CLOAK, &cloak, sizeof(cloak));
+}
+
+// the place of the previous instance's window: in front with the keys if it has them, else right before it
+void TakePlace(HWND hwnd) {
+    HWND front = GetForegroundWindow();
+    if (!IsWindow(g_previous) || front == g_previous || front == hwnd || !front) {
+        SetForegroundWindow(hwnd);
+        return;
+    }
+    HWND above = GetWindow(g_previous, GW_HWNDPREV);
+    if (above != hwnd)
+        SetWindowPos(hwnd, above ? above : HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+}
+
 // a changed display mode back to the desktop's
 void RestoreMode() {
     if (g_mode_changed) ChangeDisplaySettingsExW(g_mode_device, nullptr, nullptr, 0, nullptr);
@@ -97,6 +123,7 @@ void ApplyNow() {
     // Output's, but the window may still be on another monitor
     Mode out = s.width && s.height ? Mode{s.width, s.height} : Desktop(mon);
     LONG_PTR visible = IsWindowVisible(g_hwnd) ? WS_VISIBLE : 0;  // a window held back for a splash or handover stays so
+    UINT flags = SWP_FRAMECHANGED | (visible ? 0 : SWP_NOACTIVATE);  // and leaves the keys to who has them
     DEVMODEW desktop{};
     desktop.dmSize = sizeof(desktop);
     EnumDisplaySettingsW(mi.szDevice, ENUM_REGISTRY_SETTINGS, &desktop);
@@ -119,11 +146,11 @@ void ApplyNow() {
         const RECT& a = mi.rcWork;
         SetWindowLongPtrW(g_hwnd, GWL_STYLE, WS_OVERLAPPEDWINDOW | visible);
         SetWindowPos(g_hwnd, HWND_NOTOPMOST, a.left + (a.right - a.left - w) / 2, a.top + (a.bottom - a.top - h) / 2, w, h,
-                     SWP_FRAMECHANGED);
+                     flags);
     } else {
         const RECT& m = mi.rcMonitor;
         SetWindowLongPtrW(g_hwnd, GWL_STYLE, WS_POPUP | visible);
-        SetWindowPos(g_hwnd, HWND_NOTOPMOST, m.left, m.top, m.right - m.left, m.bottom - m.top, SWP_FRAMECHANGED);
+        SetWindowPos(g_hwnd, HWND_NOTOPMOST, m.left, m.top, m.right - m.left, m.bottom - m.top, flags);
     }
 }
 
@@ -142,6 +169,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         case WM_ACTIVATE:
             if (LOWORD(wp) == WA_INACTIVE) {
+                if (kernel::g_relaunching) Animated(hwnd, false);
                 // a changed display mode steps aside for the desktop, minimized, and comes back on return; not while
                 // handing over to the next instance, which runs in the same mode
                 if (g_mode_changed && !kernel::g_relaunching) {
@@ -165,8 +193,20 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case kOpenWindow:
             CloseSplash();
             if (wp) ApplyNow();
+            if (IsWindowVisible(hwnd)) {  // opened unseen
+                TakePlace(hwnd);
+                Unseen(hwnd, false);
+                Animated(hwnd, true);
+                DwmFlush();  // on the screen before the old one goes, which turns black first
+                return 0;
+            }
             ShowWindow(hwnd, SW_SHOW);
             SetForegroundWindow(hwnd);
+            return 0;
+        case kOpenUnseen:
+            Animated(hwnd, false);
+            Unseen(hwnd, true);
+            ShowWindow(hwnd, SW_SHOWNOACTIVATE);
             return 0;
         case WM_CLOSE:
             DestroyWindow(hwnd);
@@ -203,6 +243,7 @@ std::recursive_mutex& UiLock() {
 
 void ApplyDisplay() { PostMessageW(g_hwnd, kApplyDisplay, 0, 0); }
 void OpenGameWindow(bool apply) { SendMessageW(g_hwnd, kOpenWindow, apply, 0); }
+void OpenGameWindowUnseen() { SendMessageW(g_hwnd, kOpenUnseen, 0, 0); }
 
 namespace {
 
@@ -261,6 +302,14 @@ RECT StartRect() {
     return r;
 }
 
+// that window, by its place: there may be other instances
+HWND PreviousWindow() {
+    RECT start = StartRect(), r;
+    for (HWND w = nullptr; (w = FindWindowExW(nullptr, w, app::kGame.name, nullptr));)
+        if (GetWindowRect(w, &r) && EqualRect(&r, &start)) return w;
+    return nullptr;
+}
+
 }  // namespace
 
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
@@ -293,11 +342,15 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     wc.lpszClassName = app::kGame.name;
     RegisterClassExW(&wc);
     RECT start = StartRect();
+    if (handover) app::g_previous = PreviousWindow();
     app::g_hwnd = CreateWindowExW(0, wc.lpszClassName, app::kGame.title, WS_POPUP, start.left, start.top,
                                   start.right - start.left, start.bottom - start.top, nullptr, nullptr, inst, nullptr);
     // behind a splash the window stays hidden until the game's first frame; handed over, it is set up hidden
     if (handover) {
         app::ApplyNow();
+        if (app::g_previous && app::Get().display_mode == app::DisplayMode::Windowed)  // where it was moved to
+            SetWindowPos(app::g_hwnd, nullptr, start.left, start.top, start.right - start.left, start.bottom - start.top,
+                         SWP_NOZORDER | SWP_NOACTIVATE);
     } else if (!splash) {
         app::ApplyNow();
         ShowWindow(app::g_hwnd, SW_SHOW);

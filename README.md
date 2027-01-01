@@ -56,9 +56,14 @@ The latest version of [MOHFL-XBERecomp](https://github.com/TheStranger67/MOHFL-X
 
 ### Input
 - **Mouse and Keyboard** - Full keyboard and mouse support with raw input, adjustable sensitivity and two bindable keys for each action.
+- **Walk Key** - Walks at half speed while the key is held, with quieter steps.
+- **Weapon Keys** - Takes each weapon in hand with its own number key.
+- **Grenade Key** - Draws a grenade at once, throws it when the key is released, and takes the weapon back.
+- **Scope Zoom** - Zooms sniper scopes with the mouse wheel. Outside a scope it still changes weapons.
 - **Mouse in Menus** - Adds a cursor to the game's menus, to select, go back and scroll with the mouse.
 - **Button Prompts** - Shows your keys in place of the Xbox buttons in the menus and messages. Choose between Auto, Keyboard and Controller.
 - **Controller** - Supports Xbox, PlayStation and Switch controllers, with hot plugging and rumble.
+- **Join Order** - In split screen the first to press A or E is player 1, the next player 2 and so on, on a controller or the keyboard.
 
 <details>
 <summary>Default keys</summary>
@@ -66,17 +71,20 @@ The latest version of [MOHFL-XBERecomp](https://github.com/TheStranger67/MOHFL-X
 | Action | Key |
 |---|---|
 | Move | W A S D |
+| Walk (hold) | Shift |
 | Look | Mouse |
 | Fire / Aim | Left / Right mouse button |
 | Reload | R |
 | Melee attack | V, Middle mouse button |
 | Next / Previous weapon | Wheel down, Q / Wheel up, Z |
+| Weapon 1 to 8 | 1 to 8 |
+| Throw a grenade (hold and release) | G |
 | Jump | Space |
 | Crouch | Ctrl, C |
 | Action | E |
 | Center view | Home |
 | Call HQ | Tab |
-| Sniper zoom | Up, Down |
+| Sniper zoom | Mouse wheel, or Up, Down |
 | HUD on / off | H |
 | Pause and resume | Escape |
 | Menus | Mouse, or arrows, Enter or E to select, Escape to go back |
@@ -86,11 +94,13 @@ The latest version of [MOHFL-XBERecomp](https://github.com/TheStranger67/MOHFL-X
 </details>
 
 ### Gameplay
+- **M1 Garand Early Reload** - Allows reloading the M1 Garand before its clip is empty. Off by default.
 - **Quick Tap Fire** - Removes the delay between taps of the trigger with automatic weapons, without exceeding their rate of fire.
 - **Aim Down Sights** - Brings the weapon's own sights to the middle of the screen when aiming. Sniper rifles keep their scope.
 - **Walk While Aiming** - Allows walking at a reduced speed while aiming, instead of leaning.
 
 ### Miscellaneous
+- **More Sounds at Once** - Gunshots, hits and passing bullets are no longer dropped or cut short in busy fights.
 - **Exit Game** - Close the game from its main menu with <kbd>Escape</kbd>, or B on a controller.
 - **Boot Splash** - Place a `splash.png` (or `.bmp`) beside the exe to display a splash screen at launch.
 

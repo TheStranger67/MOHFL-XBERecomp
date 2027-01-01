@@ -225,7 +225,8 @@ void Changed(bool display) {
 
 enum RowId { kMouseLook, kSensitivity, kInvertMouse, kPadCombo, kDisplayMode, kResolution, kRenderResolution, kVsync, kMaxFps,
              kAniso, kAspect, kFieldOfView, kDrawDistance, kAntiAliasing, kAmbientOcclusion, kGamma, kXboxContrast, kQuickTapFire, kAimDownSights, kWalkAiming,
-             kPrompts, kMenuMouse, kMonitor, kRenderer, kHdrOutput, kBrightness, kContrast, kColorblind, kFpsCounter };
+             kPrompts, kMenuMouse, kMonitor, kRenderer, kHdrOutput, kBrightness, kContrast, kColorblind, kFpsCounter,
+             kGarandReload };
 
 enum class Kind { Heading, Value, Bind };
 struct Row {
@@ -243,7 +244,8 @@ constexpr Row kMouseRows[] = {
     {Kind::Heading, -1, "CONTROLLER"},
     {Kind::Value, kPadCombo, "BACK + START OPENS THIS PANEL"},
     {Kind::Value, kPrompts, "BUTTON PROMPTS"},
-    {Kind::Heading, -1, "WEAPONS"},
+    {Kind::Heading, -1, "GAMEPLAY"},
+    {Kind::Value, kGarandReload, "M1 GARAND EARLY RELOAD"},
     {Kind::Value, kQuickTapFire, "QUICK TAP FIRE"},
     {Kind::Value, kAimDownSights, "AIM DOWN SIGHTS"},
     {Kind::Value, kWalkAiming, "WALK WHILE AIMING"},
@@ -306,6 +308,7 @@ bool* ToggleFlag(Settings& s, int id) {
         case kInvertMouse: return &o.invert_mouse;
         case kMenuMouse: return &o.menu_mouse;
         case kPadCombo: return &o.pad_panel_combo;
+        case kGarandReload: return &o.garand_reload;
         case kQuickTapFire: return &o.quick_tap_fire;
         case kAimDownSights: return &o.aim_down_sights;
         case kWalkAiming: return &o.walk_while_aiming;
@@ -534,6 +537,7 @@ void RestoreDefaults(int page) {
             o.menu_mouse = options.menu_mouse;
             o.pad_panel_combo = options.pad_panel_combo;
             o.button_prompts = options.button_prompts;
+            o.garand_reload = options.garand_reload;
             o.quick_tap_fire = options.quick_tap_fire;
             o.aim_down_sights = options.aim_down_sights;
             o.walk_while_aiming = options.walk_while_aiming;

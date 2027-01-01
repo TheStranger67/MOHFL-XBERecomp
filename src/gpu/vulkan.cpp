@@ -820,6 +820,7 @@ private:
     std::vector<std::pair<uint64_t, VkPipeline>> built_;  // under built_lock_
     std::atomic<bool> built_ready_{false};
     bool unfinished_ = false;  // this frame skipped a draw
+    bool drawn_ = false;       // it had a draw
     std::chrono::steady_clock::time_point shown_t_{};  // the last frame shown
     std::unordered_map<uint64_t, VkPipeline> pass_pipelines_;  // null when a pass's shaders failed
     std::unordered_map<uint64_t, VkSampler> samplers_;
@@ -2712,6 +2713,7 @@ void VulkanBackend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t
     }
     PerfScope perf_draw{g_perf.draw};
     g_perf.draws++;
+    drawn_ = true;
     if (cap_.file) CapStep(s.rt);
     if (DepthCopy(s)) return;
     Assembled& a = asm_;
@@ -3318,7 +3320,8 @@ void VulkanBackend::Present(const Surface& front) {
     // a frame missing draws is not shown, the last whole one stays up
     auto now = std::chrono::steady_clock::now();
     bool hold = unfinished_ && now - shown_t_ < kHoldMax;
-    unfinished_ = false;
+    bool whole = drawn_ && !unfinished_;
+    unfinished_ = drawn_ = false;
     auto perf_swap = PerfClock::now();
     bool show = !hold && !minimized_ && swapchain_ && Acquire(f.acquired, index);
     g_perf.swap += PerfMs(perf_swap);
@@ -3340,6 +3343,7 @@ void VulkanBackend::Present(const Surface& front) {
     ResetFrame();
     ReleaseOldTextures();
     CountFps(show);
+    if (show && whole) app::g_pictures++;
     if (diag::Perf()) LogPerf();
     ApplySettings();
     if (cache_unsaved_ && std::chrono::steady_clock::now() - cache_t_.load() > kCacheIdle) SavePipelineCache();

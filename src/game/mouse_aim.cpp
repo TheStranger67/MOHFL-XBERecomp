@@ -13,6 +13,7 @@
 #include <cstring>
 
 #include "common/aspect.h"
+#include "common/controllers.h"
 #include "common/dev_script.h"
 #include "common/keyboard_mouse.h"
 #include "common/options.h"
@@ -21,6 +22,7 @@
 #include "game/aim_walk.h"
 #include "game/player.h"
 #include "game/screens.h"
+#include "game/weapon_keys.h"
 #include "xdk/hle.h"
 
 namespace {
@@ -32,7 +34,8 @@ constexpr uint8_t kOnGun = 0x01, kMountingGun = 0x10, kHasControl = 0x80;
 constexpr uint32_t kPlayerYaw = 0x3E8, kPlayerPitch = 0x3EC;
 constexpr uint32_t kPlayerFov = 0x538;  // degrees; a scope's is smaller
 
-std::atomic<uint32_t> g_player{0};  // LocalPlayer
+std::atomic<uint32_t> g_players[game::kPlayerPorts] = {};  // PlayerOn
+std::atomic<uint32_t> g_scoped{0};  // a bit for the port of each player who looks through a scope
 
 constexpr float kRadiansPerCount = 0.0004f;  // at 100%: about 37 degrees an inch at 1600 dpi
 constexpr uint64_t kStaleMs = 250;           // motion from before a pause or a loading screen turns nothing
@@ -69,26 +72,34 @@ void Trace(uint32_t player, float dt) {
     LOGR("player: yaw %.4f pitch %.4f fov %.1f gun %.4f %.4f speed %.4f flags %08X dt %.3f", F32(player + kPlayerYaw),
          F32(player + kPlayerPitch), F32(player + kPlayerFov), F32(player + 0x528), F32(player + 0x52C),
          std::hypot(F32(player + 0x80), F32(player + 0x84)), kernel::R32(player + 0x4E4), dt);
+    LOGR("%s", game::DescribeWeapons(player).c_str());
 }
 
 }  // namespace
 
-uint32_t game::LocalPlayer() { return g_player; }
+uint32_t game::PlayerOn(int port) { return port >= 0 && port < kPlayerPorts ? g_players[port].load() : 0; }
+uint32_t game::LocalPlayer() { return PlayerOn(KeyboardPort()); }
+bool game::AnyInScope() { return g_scoped != 0; }
 
 X86_EXTERN_FUNC(__imp__sub_00061B70);
 // Player::Update(this, time step), thiscall, ret 4
 X86_FUNC(sub_00061B70) {
     uint32_t player = ctx.ecx;
     float dt = F32(ctx.esp + 4);
-    bool local = kernel::R32(player + kPlayerPort) == 0;
-    if (local) {
-        game::MarkInPlay();
-        screens::MarginInPlay();
-        g_player = player;
-        Trace(player, dt);
-    }
+    int port = int(kernel::R32(player + kPlayerPort));
+    bool local = port == game::KeyboardPort(), known = port >= 0 && port < game::kPlayerPorts;
+    game::MarkInPlay();
+    screens::MarginInPlay();
+    if (known) g_players[port] = player;
+    if (local) Trace(player, dt);
     __imp__sub_00061B70(ctx, base);
+    if (known) {
+        uint32_t bit = 1u << port;
+        if (game::InScope(player)) g_scoped |= bit;
+        else g_scoped &= ~bit;
+    }
     game::UpdateAds(player, dt);
+    if (local) game::UpdateWeaponKeys(ctx, player, dt);
 }
 
 X86_EXTERN_FUNC(__imp__sub_0005CFA0);
@@ -99,7 +110,7 @@ X86_FUNC(sub_0005CFA0) {
     float dt = F32(ctx.esp + 12);
     game::SlowWalkLook(player, pitch_rate, yaw_rate);
     __imp__sub_0005CFA0(ctx, base);
-    if (kernel::R32(player + kPlayerPort) != 0) return;
+    if (int(kernel::R32(player + kPlayerPort)) != game::KeyboardPort()) return;
 
     static uint64_t last = 0;
     uint64_t now = NowMs();

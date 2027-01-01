@@ -1,7 +1,8 @@
-// Keyboard and mouse as the first controller, while the game window has the focus. A real controller on that port
-// still works: the keys add their buttons, and a held movement key takes over its stick. The mouse aims through
-// src/game/mouse_aim.cpp, which takes its raw counts when the game turns the view. Every key is an action the settings panel (menu.cpp)
-// can bind again; the bindings are kept in the settings file's [keys].
+// Keyboard and mouse as a controller, while the game window has the focus. Alone they are on the first port, where a
+// real controller still works: the keys add their buttons, and a held movement key takes over its stick. In multiplayer
+// they are a player of their own (controllers.cpp). The mouse aims through src/game/mouse_aim.cpp, which takes its raw
+// counts when the game turns the view. Every key is an action the settings panel (menu.cpp) can bind again; the bindings
+// are kept in the settings file's [keys].
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
@@ -49,9 +50,12 @@ struct Target {
 // the buttons that are none
 constexpr int kHostKey = -1;    // the window's key messages act on it, the pad never has it
 constexpr int kPauseKey = -2;   // PauseButton
+constexpr int kWalkKey = -3;    // WalkHeld
+constexpr int kGrenades = -4;   // TakeWeaponKey, as are kFirstWeapon and those below it
 constexpr int kForward = -10, kBack = -11, kLeft = -12, kRight = -13;
+constexpr int kFirstWeapon = -21, kLastWeapon = kFirstWeapon - 7;
 constexpr int kFirstButtonBit = 8;
-constexpr int kButtonB = 1, kButtonStart = 12;
+constexpr int kButtonB = 1, kButtonFire = 7, kButtonStart = 12;
 // the game's axes, for PressAction: forward and left are their negative ends
 constexpr int kMoveAxis = 7, kStrafeAxis = 8;
 // the buttons are the Sharpshooter layout's, the game's default
@@ -60,12 +64,22 @@ constexpr Target kActions[] = {
     {{"move_back", "MOVE BACK", "S"}, kBack},
     {{"move_left", "MOVE LEFT, LEAN LEFT WHEN AIMING", "A"}, kLeft},
     {{"move_right", "MOVE RIGHT, LEAN RIGHT WHEN AIMING", "D"}, kRight},
-    {{"fire", "FIRE", "LMB"}, 7, 0x0E},
+    {{"walk", "WALK (HOLD)", "Shift"}, kWalkKey},
+    {{"fire", "FIRE", "LMB"}, kButtonFire, 0x0E},
     {{"aim", "AIM", "RMB"}, 6, 0x10},
     {{"reload", "RELOAD", "R"}, 2, 0x0F},
     {{"melee", "MELEE ATTACK", "V,MMB"}, 15, 0x15},
     {{"next_weapon", "NEXT WEAPON", "Wheel Down,Q"}, 4, 0x13},
     {{"previous_weapon", "PREVIOUS WEAPON", "Wheel Up,Z"}, 5, 0x14},
+    {{"grenade", "THROW GRENADE (HOLD)", "G"}, kGrenades},
+    {{"weapon_1", "WEAPON 1", "1"}, kFirstWeapon},
+    {{"weapon_2", "WEAPON 2", "2"}, kFirstWeapon - 1},
+    {{"weapon_3", "WEAPON 3", "3"}, kFirstWeapon - 2},
+    {{"weapon_4", "WEAPON 4", "4"}, kFirstWeapon - 3},
+    {{"weapon_5", "WEAPON 5", "5"}, kFirstWeapon - 4},
+    {{"weapon_6", "WEAPON 6", "6"}, kFirstWeapon - 5},
+    {{"weapon_7", "WEAPON 7", "7"}, kFirstWeapon - 6},
+    {{"weapon_8", "WEAPON 8", "8"}, kLastWeapon},
     {{"jump", "JUMP", "Space"}, 3, 0x0B},
     {{"crouch", "CROUCH", "Ctrl,C"}, kButtonB, 0x0C},
     {{"action", "ACTION, MENU SELECT", "E"}, 0, 0x0D},
@@ -158,6 +172,12 @@ constexpr uint64_t kInPlayMs = 150;        // the player updated this recently: 
 constexpr int32_t kMouseUse = 24;
 constexpr uint64_t kMouseUseMs = 300;
 std::atomic<bool> g_resume{false};         // TakeResume
+std::atomic<bool> g_walk{false};           // WalkHeld
+std::atomic<int> g_weapon_key{0};          // TakeWeaponKey
+std::atomic<bool> g_grenade{false};        // GrenadeHeld
+std::atomic<bool> g_fire_taken{false}, g_fire_held{false};  // TakeFire
+std::atomic<bool> g_scoped{false};         // WheelZooms
+std::atomic<int> g_zoom{0};                // TakeZoom
 
 uint64_t NowMs() {
     auto since = std::chrono::steady_clock::now().time_since_epoch();
@@ -248,8 +268,8 @@ std::string Join(const std::vector<int>& vks, bool labels = false) {
 bool Wheel(int vk) { return vk == kWheelUp || vk == kWheelDown; }
 
 bool Down(int vk) {
-    if (script::On()) return script::Down(vk);
     if (Wheel(vk)) return NowMs() - g_wheel_ms[vk == kWheelDown] < kTapMs;
+    if (script::On()) return script::Down(vk);
     return GetAsyncKeyState(LiveVk(vk)) < 0;
 }
 
@@ -258,16 +278,20 @@ bool MouseKey(int vk) {
            Wheel(vk);
 }
 
+// the player looks through a scope: the wheel is its zoom
+bool WheelZooms() { return g_scoped && InPlay(); }
+
 // Held for the game. A mouse button or a wheel's notch that began in a menu under the arrow is a click there
-// (menu_cursor.cpp), and is no key bound to it until it is let go: the click on CONTINUE does not fire.
+// (menu_cursor.cpp), and is no key bound to it until it is let go: the click on CONTINUE does not fire. No more is a
+// notch that began in a scope, where it zooms.
 bool HeldForGame(int vk) {
-    static std::array<std::atomic<bool>, 256> clicked{};
+    static std::array<std::atomic<bool>, 256> taken{};
     bool down = Down(vk);
     if (!MouseKey(vk)) return down;
-    std::atomic<bool>& menus = clicked[size_t(vk)];
-    if (!down) menus = false;
-    else if (MenuHasMouse()) menus = true;
-    return down && !menus;
+    std::atomic<bool>& others = taken[size_t(vk)];
+    if (!down) others = false;
+    else if (MenuHasMouse() || (Wheel(vk) && WheelZooms())) others = true;
+    return down && !others;
 }
 
 // presses of a menu's own (PressButton), each until its time
@@ -304,6 +328,17 @@ int PauseButton(bool down) {
     return in_play ? kButtonStart : kButtonB;
 }
 
+// Fire's key as the game gets it. After TakeFire it counts again once it is let go.
+bool Fire(bool down) {
+    static std::atomic<bool> waits{false};
+    if (g_fire_taken) {
+        waits = true;
+        return g_fire_held;
+    }
+    if (!down) waits = false;
+    return down && !waits;
+}
+
 // the cursor stays inside the window while the mouse looks
 void ClipToWindow(HWND hwnd) {
     RECT client, current;
@@ -329,18 +364,25 @@ void OnRawInput(void* hwnd, intptr_t handle) {
         return;
     if (raw.header.dwType != RIM_TYPEMOUSE || !Focused()) return;
     const RAWMOUSE& m = raw.data.mouse;
-    // noted while the settings panel is open too, so its key capture sees the wheel
-    int notches = 0;
-    if (m.usButtonFlags & RI_MOUSE_WHEEL) {
-        notches = SHORT(m.usButtonData) < 0 ? -1 : 1;
-        g_wheel_ms[notches < 0] = NowMs();
-    }
     // a test's mouse is its script's
-    if (!script::On())
-        MenuPressed(m.usButtonFlags & RI_MOUSE_LEFT_BUTTON_DOWN, m.usButtonFlags & RI_MOUSE_RIGHT_BUTTON_DOWN, notches);
+    if (!script::On()) {
+        if (m.usButtonFlags & RI_MOUSE_WHEEL) TurnWheel(SHORT(m.usButtonData) < 0 ? -1 : 1);
+        MenuPressed(m.usButtonFlags & RI_MOUSE_LEFT_BUTTON_DOWN, m.usButtonFlags & RI_MOUSE_RIGHT_BUTTON_DOWN, 0);
+    }
     if (!Opt().mouse_look || app::MenuOpen() || (m.usFlags & MOUSE_MOVE_ABSOLUTE)) return;
     if (!MenuHasMouse()) ClipToWindow(static_cast<HWND>(hwnd));
     AddMouse(m.lLastX, m.lLastY);
+}
+
+void TurnWheel(int notches) {
+    if (!notches) return;
+    // noted while the settings panel is open too, so its key capture sees the wheel
+    g_wheel_ms[notches < 0] = NowMs();
+    MenuPressed(false, false, notches);
+    if (WheelZooms() && !app::MenuOpen()) {
+        NoteKeyboard();
+        g_zoom += notches;
+    }
 }
 
 void AddMouse(int32_t dx, int32_t dy) {
@@ -353,14 +395,16 @@ void AddMouse(int32_t dx, int32_t dy) {
     g_dy += dy;
 }
 
-void Keyboard(input::Pad& pad) {
-    pad.connected = true;  // the keyboard is always there: the game never asks for a controller
+input::Pad Keyboard(int port) {
+    static std::array<std::atomic<bool>, kCount> was_down{};
+    input::Pad pad{.connected = true};
     if (!Focused() || app::MenuOpen()) {
         g_settle = true;
-        return;
+        g_walk = g_grenade = false;
+        return pad;
     }
     Binds binds = CopyBinds();
-    if (!UpdateSettle(binds)) return;
+    if (!UpdateSettle(binds)) return pad;
     auto press = [&](int b) {
         if (b >= kFirstButtonBit) pad.buttons |= uint16_t(1u << (b - kFirstButtonBit));
         else if (b >= 0) pad.analog[b] = 0xFF;
@@ -377,6 +421,13 @@ void Keyboard(input::Pad& pad) {
             NoteKeyboard();
             MenuKeysUsed();
         }
+        if (t.button == kButtonFire && in_play) down = Fire(down);
+        bool pressed = !was_down[i].exchange(down) && down;
+        if (t.button == kWalkKey) g_walk = down;
+        if (t.button == kGrenades) g_grenade = down;
+        if (pressed && in_play && t.button == kGrenades) g_weapon_key = kGrenadeKey;
+        if (pressed && in_play && t.button <= kFirstWeapon && t.button >= kLastWeapon)
+            g_weapon_key = kFirstWeapon - t.button + 1;
         if (t.button == kPauseKey) {
             press(PauseButton(down));
             continue;
@@ -384,13 +435,14 @@ void Keyboard(input::Pad& pad) {
         if (!down) continue;
         x += (t.button == kRight) - (t.button == kLeft);
         y += (t.button == kForward) - (t.button == kBack);
-        if (!in_play || !t.game_action || !PressAction(pad, t.game_action, 1, kFull)) press(t.button);
+        if (!in_play || !t.game_action || !PressAction(port, pad, t.game_action, 1, kFull)) press(t.button);
     }
     for (int b = 0; b < int(std::size(g_press_until)); b++)
         if (NowMs() < g_press_until[b]) press(b);
     int16_t reach = x && y ? kDiagonal : kFull;
-    if (x && !(in_play && PressAction(pad, kStrafeAxis, x, reach))) pad.lx = int16_t(x * reach);
-    if (y && !(in_play && PressAction(pad, kMoveAxis, -y, reach))) pad.ly = int16_t(y * reach);
+    if (x && !(in_play && PressAction(port, pad, kStrafeAxis, x, reach))) pad.lx = int16_t(x * reach);
+    if (y && !(in_play && PressAction(port, pad, kMoveAxis, -y, reach))) pad.ly = int16_t(y * reach);
+    return pad;
 }
 
 void MarkInPlay() { g_play_ms = NowMs(); }
@@ -398,6 +450,21 @@ void MarkInPlay() { g_play_ms = NowMs(); }
 bool InPlay() { return NowMs() - g_play_ms < kInPlayMs; }
 
 bool TakeResume() { return g_resume.exchange(false); }
+
+bool WalkHeld() { return g_walk; }
+
+int TakeWeaponKey() { return g_weapon_key.exchange(0); }
+
+bool GrenadeHeld() { return g_grenade; }
+
+void TakeFire(bool taken, bool held) {
+    g_fire_held = held;
+    g_fire_taken = taken;
+}
+
+void SetScoped(bool scoped) { g_scoped = scoped; }
+
+int TakeZoom() { return g_zoom.exchange(0); }
 
 void Resume() { g_resume = true; }
 
@@ -417,7 +484,13 @@ bool TakeMouse(int32_t& dx, int32_t& dy) {
 
 void ReleaseInput() {
     ClipCursor(nullptr);
-    g_settle = true;
+    SettleKeys();
+    SettlePads();
+}
+
+void SettleKeys() { g_settle = true; }
+
+void SettlePads() {
     for (std::atomic<bool>& settle : g_pad_settle) settle = true;
 }
 

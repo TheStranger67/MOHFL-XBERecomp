@@ -630,9 +630,16 @@ std::atomic<uint32_t> g_presents{0};
 
 HLE_STDCALL(D3DDevice_Swap, 1) {
     app::SplashFirstFrame();
-    // handed over from the previous instance: the window opens on the second frame, the first picture with
-    // anything drawn over it right after
-    if (app::HandingOver() && g_presents >= 2) {
+    // handed over from the previous instance: the window opens unseen on the second frame, the first picture with
+    // anything drawn over it right after, and takes the old one's place once Windows has some to show
+    constexpr uint32_t kOpen = 2, kPictures = 2, kLatest = 60;
+    static uint32_t pictures = 0;
+    if (app::HandingOver() && g_presents == kOpen) {
+        app::OpenGameWindowUnseen();
+        pictures = app::g_pictures;
+    }
+    if (app::HandingOver() && g_presents > kOpen &&
+        (app::g_pictures - pictures >= kPictures || g_presents >= kLatest)) {
         {
             std::lock_guard<std::recursive_mutex> lock(g_lock);
             if (g_backend) g_backend->Flush();
@@ -1275,11 +1282,19 @@ void DrawUp(uint32_t prim, uint32_t count, const void* vertices, uint32_t stride
         copy.assign(from, from + size_t(used) * stride);
         uint32_t w = 0, h = 0;
         gpu::SurfaceSize(g_state.rt, w, h);
-        uint32_t sides = app::kGame.screen_draw(copy.data(), used, stride, w, h, g_state.textures[0] != 0);
-        if (sides && sides < w) {
+        const auto& v = g_state.viewport;
+        app::ScreenArea black[2];
+        uint32_t areas = app::kGame.screen_draw(copy.data(), used, stride, w, h, {v.x, v.y, v.w, v.h},
+                                                g_state.textures[0] != 0, black);
+        if (areas) {
             constexpr uint32_t kClearColour = 0xF0, kBlack = 0xFF000000;
-            const int32_t rects[2][4] = {{0, 0, int32_t(sides), int32_t(h)}, {int32_t(w - sides), 0, int32_t(w), int32_t(h)}};
-            g_backend->Clear(g_state, 2, reinterpret_cast<const uint8_t*>(rects), kClearColour, kBlack, 1.0f, 0);
+            int32_t rects[2][4];
+            for (uint32_t i = 0; i < areas; i++) {
+                const app::ScreenArea& a = black[i];
+                const int32_t r[4] = {int32_t(a.x), int32_t(a.y), int32_t(a.x + a.width), int32_t(a.y + a.height)};
+                std::memcpy(rects[i], r, sizeof(r));
+            }
+            g_backend->Clear(g_state, areas, reinterpret_cast<const uint8_t*>(rects), kClearColour, kBlack, 1.0f, 0);
         }
         vertices = copy.data();
     }

@@ -17,6 +17,13 @@
 // begins again: that is how holding fire repeats, and a press that is early but held needs no help. A later press gets
 // that event again from here. Calling StartFire instead would fire too, but the machine would not know: its state would
 // end on its own time and begin again with the weapon not ready, which kicks the view with no shot.
+//
+// M1 Garand early reload. The reload key sends event 0x11, and the state's script reloads any weapon with rounds missing
+// on it but the M1 Garand, which has to be empty. With the option on the clip reads as empty while the script decides:
+// the event's last argument has it decide at once and not when the machine is next updated. The rounds left in the clip
+// go back to the reserve, as with the other weapons.
+#include <cstring>
+
 #include "common/options.h"
 #include "game/player.h"
 #include "xdk/hle.h"
@@ -24,7 +31,7 @@
 namespace {
 
 constexpr uint32_t kSendEvent = 0x2E850;
-constexpr uint32_t kFireEvent = 0x10, kReadyEvent = 0x15, kLetGoEvent = 0x94;
+constexpr uint32_t kFireEvent = 0x10, kReloadEvent = 0x11, kReadyEvent = 0x15, kLetGoEvent = 0x94;
 // player
 constexpr uint32_t kMachine = 0x3E0;
 constexpr uint32_t kFlags = 0x4E6;  // byte, 1 on a mounted gun
@@ -33,6 +40,9 @@ constexpr uint32_t kGunWeapon = 0x6EC;
 constexpr uint32_t kSlot = 0x568, kItems = 0x56C, kSlots = 64;  // the weapon in hand: an index in the items
 constexpr uint32_t kItemWeapon = 0x34F4;
 // weapon
+constexpr uint32_t kDefinition = 0x2A0, kClipSize = 0x4;  // int16
+constexpr uint32_t kType = 0x2E4, kGarand = 0x0E;
+constexpr uint32_t kReserve = 0x2D0;    // int16
 constexpr uint32_t kTrigger = 0x2D8;
 constexpr uint32_t kPulled = 0, kLetGo = 1;
 constexpr uint32_t kClip = 0x2D2;       // int16
@@ -74,11 +84,29 @@ bool Ready(uint32_t weapon) {
     return countdown <= 0 && int16_t(Word(weapon + kClip)) > 0 && !(Byte(weapon + kWeaponFlags) & kEmpty);
 }
 
-// the states the machine fired in, with the weapon seen firing there, until it is seen in others
-uint64_t g_firing = kNoState;
-uint32_t g_firing_weapon = 0;
-uint32_t g_ready_updates = 0;  // how many of that weapon's last updates left it ready to fire
-bool g_new_press = true;  // fire was let go, and no press since has pulled the trigger or moved the machine
+// an M1 Garand with some of its clip used, and rounds to fill it
+bool GarandPartlyUsed(uint32_t weapon) {
+    if (!weapon || kernel::R32(weapon + kType) != kGarand) return false;
+    int clip = int16_t(Word(weapon + kClip)), size = int16_t(Word(kernel::R32(weapon + kDefinition) + kClipSize));
+    return clip > 0 && clip < size && int16_t(Word(weapon + kReserve)) > 0;
+}
+
+// each player's, by controller port
+struct Shots {
+    // the states the machine fired in, with the weapon seen firing there, until it is seen in others
+    uint64_t firing = kNoState;
+    uint32_t weapon = 0;
+    uint32_t ready_updates = 0;  // how many of that weapon's last updates left it ready to fire
+    bool new_press = true;  // fire was let go, and no press since has pulled the trigger or moved the machine
+};
+Shots g_shots[game::kPlayerPorts];
+
+// the port of the player with this state machine, -1 for anybody else's
+int PortOf(uint32_t machine) {
+    for (int port = 0; machine && port < game::kPlayerPorts; port++)
+        if (uint32_t player = game::PlayerOn(port); player && kernel::R32(player + kMachine) == machine) return port;
+    return -1;
+}
 
 }  // namespace
 
@@ -87,7 +115,8 @@ X86_EXTERN_FUNC(__imp__sub_00099400);
 X86_FUNC(sub_00099400) {
     uint32_t weapon = ctx.ecx;
     __imp__sub_00099400(ctx, base);
-    if (weapon == g_firing_weapon) g_ready_updates = Ready(weapon) ? g_ready_updates + 1 : 0;
+    for (Shots& s : g_shots)
+        if (weapon == s.weapon) s.ready_updates = Ready(weapon) ? s.ready_updates + 1 : 0;
 }
 
 X86_EXTERN_FUNC(__imp__sub_0002E850);
@@ -95,34 +124,46 @@ X86_EXTERN_FUNC(__imp__sub_0002E850);
 X86_FUNC(sub_0002E850) {
     uint32_t machine = kernel::R32(ctx.esp + 4);
     uint32_t event = Word(ctx.esp + 8);
-    uint32_t player = game::LocalPlayer();
-    if ((event != kFireEvent && event != kLetGoEvent) || !player || !machine ||
-        kernel::R32(player + kMachine) != machine) {
+    bool ours = event == kFireEvent || event == kLetGoEvent || event == kReloadEvent;
+    int port = ours ? PortOf(machine) : -1;
+    if (port < 0) {
         __imp__sub_0002E850(ctx, base);
         return;
     }
+    Shots& shots = g_shots[port];
+    uint32_t weapon = Weapon(game::PlayerOn(port));
+    if (event == kReloadEvent) {
+        bool early = game::Opt().garand_reload && GarandPartlyUsed(weapon);
+        uint16_t rounds = early ? Word(weapon + kClip) : 0;
+        if (early) {
+            std::memset(kernel::HostPtr(weapon + kClip), 0, sizeof(rounds));
+            kernel::W32(ctx.esp + 20, 1);
+        }
+        __imp__sub_0002E850(ctx, base);
+        if (early) std::memcpy(kernel::HostPtr(weapon + kClip), &rounds, sizeof(rounds));
+        return;
+    }
     uint64_t before = States(machine);
-    uint32_t weapon = Weapon(player);
     bool pulled = weapon && kernel::R32(weapon + kTrigger) == kPulled;
     if (pulled) {
-        if (weapon != g_firing_weapon) g_ready_updates = 0;
-        g_firing_weapon = weapon;
-        g_firing = before;
-    } else if (before != g_firing || weapon != g_firing_weapon) {
-        g_firing = kNoState;
+        if (weapon != shots.weapon) shots.ready_updates = 0;
+        shots.weapon = weapon;
+        shots.firing = before;
+    } else if (before != shots.firing || weapon != shots.weapon) {
+        shots.firing = kNoState;
     }
     if (event == kLetGoEvent) {
-        g_new_press = true;
+        shots.new_press = true;
         __imp__sub_0002E850(ctx, base);
         return;
     }
     __imp__sub_0002E850(ctx, base);
-    if (pulled || States(machine) != before) g_new_press = false;
+    if (pulled || States(machine) != before) shots.new_press = false;
     // a new press the machine takes no notice of, in the state it fired in, the same weapon's trigger let go; ready since
     // an update ago, as the one it became ready in may have started the shot already
-    if (!game::Opt().quick_tap_fire || !g_new_press || g_firing == kNoState ||
-        kernel::R32(weapon + kTrigger) != kLetGo || !Ready(weapon) || g_ready_updates < 2)
+    if (!game::Opt().quick_tap_fire || !shots.new_press || shots.firing == kNoState ||
+        kernel::R32(weapon + kTrigger) != kLetGo || !Ready(weapon) || shots.ready_updates < 2)
         return;
-    g_new_press = false;
+    shots.new_press = false;
     kernel::CallGuest(ctx, kSendEvent, {machine, kReadyEvent, 0, 0, 1});
 }

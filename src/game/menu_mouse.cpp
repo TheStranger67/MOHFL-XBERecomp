@@ -15,11 +15,15 @@
 #include <iterator>
 #include <span>
 #include <string_view>
+#include <utility>
 #include <vector>
 
+#include "common/aspect.h"
+#include "common/controllers.h"
 #include "common/keyboard_mouse.h"
 #include "common/menu_cursor.h"
 #include "game/exit_menu.h"
+#include "game/multiplayer.h"
 #include "game/recomp_menu.h"
 #include "game/screens.h"
 #include "xdk/hle.h"
@@ -174,13 +178,15 @@ constexpr Item MissionAt(int i) {
 }
 constexpr Item kMissions[] = {MissionAt(0), MissionAt(1), MissionAt(2), MissionAt(3),
                               MissionAt(4), MissionAt(5), MissionAt(6)};
-constexpr Item LevelAt(int i) {
-    return Row(i, kLogLeft, 135 + kLogLine * float(i), kLogRight, 135 + kLogLine * float(i + 1));
+constexpr Item LevelAt(int i, int first = 0) {
+    return Row(first + i, kLogLeft, 135 + kLogLine * float(i), kLogRight, 135 + kLogLine * float(i + 1));
 }
+constexpr Item kCloses = Row(kAny, kLogLeft, 95, kLogRight, 135, kBackKey);  // the mission's name
 constexpr Item kLevels[] = {
-    LevelAt(0), LevelAt(1), LevelAt(2), LevelAt(3), LevelAt(4), LevelAt(5),
-    Row(kAny, kLogLeft, 95, kLogRight, 135, kBackKey),  // the mission's name closes it
+    LevelAt(0), LevelAt(1), LevelAt(2), LevelAt(3), LevelAt(4), LevelAt(5), kCloses,
 };
+// 0 is the briefing, which D-Day has none of
+constexpr Item kDDayLevels[] = {LevelAt(0, 1), LevelAt(1, 1), kCloses};
 constexpr Item CardAt(int i) { return Row(i, 370, 326 + 20.0f * float(i), 540, 346 + 20.0f * float(i)); }
 constexpr Item kCard[] = {CardAt(0), CardAt(1), CardAt(2), CardAt(3)};
 constexpr Item kCardQuestion[] = {Text(0, 227), Text(1, 228)};
@@ -247,7 +253,7 @@ constexpr Group kGroups[] = {
 };
 // the mission log has two panels, both there to point at: a click or the arrow on one makes it the one with the keys
 constexpr Group kLog[] = {
-    {kMissionLog, 3, {3, 160}, kUp, kDown, kLevels, kMissionPanel},
+    {kMissionLog, 3, {3, 160}, kUp, kDown, kDDayLevels, kMissionPanel},
     {kMissionLog, 32, {32, 160}, kUp, kDown, kLevels, kMissionPanel},
     {kMissionLog, 61, {61, 160}, kUp, kDown, kLevels, kMissionPanel},
     {kMissionLog, 90, {90, 160}, kUp, kDown, kLevels, kMissionPanel},
@@ -572,7 +578,7 @@ Key Caption(const View& v, float x, float y) {
     return arrow;
 }
 
-// this screen reads the controller itself
+// for a screen that reads the controller itself, or asks whose the key is
 void Press(Key key) {
     constexpr int kButton[] = {-1, -1, 8, 9, 10, 11, 1, 0, 2, 3};
     game::PressButton(kButton[key]);
@@ -586,17 +592,24 @@ struct Pending {
     Clock::time_point stepped;  // last
 };
 
+// the keys from item to item: those of the pause screen are one below the other in a quarter of the screen
+std::pair<Key, Key> KeysOf(const Group& g) {
+    if (g.items.data() == kPause && multiplayer::PauseInQuarter()) return {kUp, kDown};
+    return {g.previous, g.next};
+}
+
 // The item's group made the one with the keys, then the item its selected one. The steps' sounds are kept back for one
 // at the end.
 Step Advance(X86Context& ctx, const View& v, const Hit& hit) {
     const Group& g = *hit.group;
     const Gate& gate = g.gate;
+    auto [previous, next] = KeysOf(g);
     g_muted = true;
     Step step = Step::There;
     if (gate.variable.element >= 0)
         step = StepTo(ctx, v, gate.variable, gate.previous, gate.next, {}, gate.value, kAny);
     if (step == Step::There && hit.value != kAny)
-        step = StepTo(ctx, v, g.variable, g.previous, g.next, g.rows, hit.value, hit.item->also);
+        step = StepTo(ctx, v, g.variable, previous, next, g.rows, hit.value, hit.item->also);
     g_muted = false;
     if (step == Step::There && g_sound >= 0) Command(ctx, kPlaySound, 1, uint32_t(g_sound));
     if (step != Step::Busy) g_sound = -1;
@@ -640,6 +653,7 @@ void Menu(X86Context& ctx, uint32_t holder) {
     }
     if (!game::TakeMenuMouse(m)) return;
     v.Look();
+    if (holder == kPauseHolder) m.x = game::PausePoint(m.x);
     float x = (m.x - F32(kMargin)) / (F32(kMarginScale) * F32(kFrameScale));
     float y = (m.y - F32(kMargin + 4)) / (F32(kMarginScale + 4) * F32(kFrameScale + 4));
     if (v.screen == kRecompSheet) {
@@ -663,6 +677,9 @@ void Menu(X86Context& ctx, uint32_t holder) {
         notches = 0;
     }
     Key caption = Caption(v, x, y);
+    // each player has a quarter of the players' screen: the mouse is only there for its own, once it has one
+    if (int port = game::KeyboardPort(); v.screen == kMultiplayer && port >= 0)
+        if (int(x >= 320) + 2 * int(y >= 224) != port) caption = kNoKey;
     if (caption != kNoKey) hit = {};
     // pages with nothing but "continue"
     bool page = v.screen == kIntro || v.screen == kEvaluation || (v.screen >= kFirstJournal && v.screen <= kLastJournal);
@@ -678,7 +695,7 @@ void Menu(X86Context& ctx, uint32_t holder) {
     if (now) held = {};
 
     auto send = [&](Key key) {
-        if (v.screen == kCustomLayout) Press(key);
+        if (v.screen == kCustomLayout || v.screen == kMultiplayer) Press(key);
         else Send(ctx, v, key);
     };
     if (m.back) {
@@ -693,8 +710,9 @@ void Menu(X86Context& ctx, uint32_t holder) {
     notches = std::clamp(notches + m.wheel, -kNotches, kNotches);
     if (notches && (now || !Known(v.screen))) {
         pending = {};
-        Key previous = now && now->previous != kNoKey ? now->previous : kUp;
-        Key next = now && now->next != kNoKey ? now->next : kDown;
+        auto [previous, next] = now ? KeysOf(*now) : std::pair(kNoKey, kNoKey);
+        if (previous == kNoKey) previous = kUp;
+        if (next == kNoKey) next = kDown;
         send(notches > 0 ? previous : next);
         notches += notches > 0 ? -1 : 1;
         return;
@@ -739,6 +757,7 @@ X86_EXTERN_FUNC(__imp__sub_00051690);
 X86_FUNC(sub_00051690) {
     uint32_t holder = ctx.ecx;
     __imp__sub_00051690(ctx, base);
+    multiplayer::Frame(holder);
     MarginOnScreen(holder);
     recomp_menu::Frame(ctx, holder);
     exit_menu::Frame(ctx, holder);
